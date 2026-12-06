@@ -19,6 +19,23 @@ jobs:
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --output-junit ctest-results.xml
+      - name: Require sanitizer differential test to pass
+        run: |
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          cases = ET.parse('build/ctest-results.xml').findall('.//testcase')
+          matches = [c for c in cases if c.get('name') == 'differential.sanitized']
+          if len(matches) != 1 or any(matches[0].find(tag) is not None for tag in ('skipped', 'failure', 'error')) or matches[0].get('status', 'run') != 'run':
+              raise SystemExit('Required sanitizer differential test did not pass')
+          print('Required sanitizer differential test passed')
+          PY
+      - name: Upload validation evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-${{ matrix.build_type }}
+          path: build/ctest-results.xml
+          if-no-files-found: warn
       - name: Exercise forge-analyze
         run: ./build/tools/forge-analyze/forge-analyze test/ir/basic.ll
